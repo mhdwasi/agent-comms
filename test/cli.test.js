@@ -202,6 +202,49 @@ test('hooks show new posts once, mark them as information and cannot be broken o
   assert.match(hook('session-start'), /Your claims: Alex's Claude on infra\/keys/);
 });
 
+test('reclaiming a task in the same minute starts fresh notes', () => {
+  const id = 'backend/reclaim';
+  // Freeze the clock in each CLI process, even if the test runs across a minute boundary.
+  fs.writeFileSync(path.join(dir, 'clock.cjs'), `
+    const now = ${Date.now()};
+    global.Date = class extends Date {
+      constructor(...args) { super(...(args.length ? args : [now])); }
+      static now() { return now; }
+    };
+  `);
+  const env = { ...claude, NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ''} --require=../clock.cjs` };
+  const board = (...args) => ok('alex', 'board', args, env).trim();
+  const read = (file) => fs.readFileSync(path.join(dir, 'alex', file), 'utf8');
+
+  // Keep a second copy of Alex's clone from before any of these claims.
+  fs.cpSync(path.join(dir, 'alex'), path.join(dir, 'spare'), { recursive: true });
+  board('claim', id);
+  const first = fillNotes('alex', id, 'first attempt', env);
+  board('release', id);
+  const released = read(first);
+  const claim = board('claim', id);
+  const second = board('notes', id);
+  assert.notEqual(second, first);
+  assert.ok(claim.includes(`Your notes: ${second}`));
+  assert.match(read(second), /_\(fill in\)_/);
+  refused(/placeholders/, 'alex', 'board', ['release', id], env);
+  fillNotes('alex', id, 'second attempt', env);
+  board('release', id);
+  assert.equal(read(first), released);
+  assert.match(read(second), /second attempt/);
+
+  ok('robin', 'board', ['claim', id], env);
+  fillNotes('robin', id, 'handoff', env);
+  ok('robin', 'board', ['release', id], env);
+  const spare = { ...env, FAKE_LOGIN: 'alex' };
+  ok('spare', 'board', ['claim', id], spare);
+  const third = fillNotes('spare', id, 'third attempt', spare);
+  assert.notEqual(third, first);
+  assert.notEqual(third, second);
+  ok('spare', 'board', ['release', id], spare);
+  assert.equal(ok('spare', 'board', ['notes', id], spare).trim(), third);
+});
+
 test('after rollover, posts go to the new issue and the old one still counts', () => {
   const file = path.join(dir, 'robin', 'board.config.json');
   const config = JSON.parse(fs.readFileSync(file, 'utf8'));
