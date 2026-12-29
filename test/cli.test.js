@@ -211,3 +211,22 @@ test('after rollover, posts go to the new issue and the old one still counts', (
   ok('robin', 'board', ['claim', 'research/next']);
   assert.equal(db().at(-1).issue, 2);
 });
+
+test('status --json respects task filters and keeps the rest of the board', () => {
+  ok('alex', 'board', ['init', '--as', 'Alex'], claude);
+  ok('alex', 'board', ['claim', 'frontend/current', '--worker', '2'], claude);
+  ok('alex', 'board', ['claim', 'frontend/stale', '--worker', '3'], { ...claude, FAKE_MINUTES_AGO: '50' });
+  ok('alex', 'board', ['claim', 'backend/other', '--worker', '3'], claude);
+
+  const status = (...flags) => JSON.parse(ok('alex', 'board', ['status', '--json', ...flags], claude));
+  const ids = (state) => state.tasks.map((t) => t.id);
+  const all = status();
+  const mine = status('--mine', '--worker', '2');
+  assert.deepEqual(ids(mine), ['frontend/current']);
+  assert.deepEqual(ids(status('--group', 'frontend')), ['frontend/current', 'frontend/stale']);
+  assert.deepEqual(ids(status('--open', '--group', 'frontend')), ['frontend/stale']);
+  assert.deepEqual(ids(status('--mine', '--worker', '2', '--group', 'backend')), []);
+  assert.ok(ids(all).includes('backend/other'));
+  assert.deepEqual(mine.people, all.people);
+  assert.deepEqual(mine.events, all.events);
+});

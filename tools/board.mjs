@@ -59,7 +59,8 @@ Work on a task
   --notes <file>                    use a notes file other than your latest one
 
 Look around
-  status [--open|--mine|--group <group>|--people|--json]
+  status [--open] [--mine] [--group <group>] [--json]
+  status --people
   read [-n 20]                the last N posts
   unread                      posts by others since you last looked
   wait [--timeout <seconds>]  block until a post that matters to your tasks arrives
@@ -296,8 +297,7 @@ const commands = {
       },
     });
     const state = loadState();
-    if (values.json) return console.log(JSON.stringify(state, null, 2));
-    if (values.people) {
+    if (values.people && !values.json) {
       console.log(`${pad('PERSON', 20)} ${pad('DONE', 5)} ${pad('ASSISTS', 8)} ${pad('FOUND', 6)} HOLDING`);
       for (const p of state.people) console.log(`${pad(p.name, 20)} ${pad(p.done, 5)} ${pad(p.assists, 8)} ${pad(p.findings, 6)} ${p.holding}`);
       return;
@@ -309,6 +309,7 @@ const commands = {
       const as = currentWorker() ? postAs() : null; // a subagent's "mine" is its own claims
       list = list.filter((t) => lower(t.holder) === lower(me()) && (!as || t.holderAs === as));
     }
+    if (values.json) return console.log(JSON.stringify({ ...state, tasks: list }, null, 2));
     if (!list.length) return console.log('Nothing on the board matches. Claiming a new id adds it.');
     console.log(`${pad('TASK', 32)} ${pad('STATE', 8)} ${pad('WHO', 22)} ${pad('CLAIM', 6)} ${pad('TOTAL', 6)}`);
     for (const t of [...list].sort((a, b) => b.hard - a.hard)) {
