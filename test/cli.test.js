@@ -204,43 +204,51 @@ test('hooks show new posts once, mark them as information and cannot be broken o
 
 test('reclaiming a task in the same minute starts fresh notes', () => {
   const id = 'backend/reclaim';
-  // Freeze the clock in each CLI process, even if the test runs across a minute boundary.
+  // Anchor inside the current UTC minute and step by seconds so every attempt stays in one minute.
+  const minuteStart = Math.floor(Date.now() / 60000) * 60000;
   fs.writeFileSync(path.join(dir, 'clock.cjs'), `
-    const now = ${Date.now()};
+    const now = ${minuteStart} + Number(process.env.FAKE_CLOCK_OFFSET_MS || 0);
     global.Date = class extends Date {
       constructor(...args) { super(...(args.length ? args : [now])); }
       static now() { return now; }
     };
   `);
-  const env = { ...claude, NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ''} --require=../clock.cjs` };
-  const board = (...args) => ok('alex', 'board', args, env).trim();
+  const atSec = (s, extra = {}) => ({
+    ...claude,
+    ...extra,
+    NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ''} --require=../clock.cjs`,
+    FAKE_CLOCK_OFFSET_MS: String(s * 1000),
+  });
   const read = (file) => fs.readFileSync(path.join(dir, 'alex', file), 'utf8');
 
   // Keep a second copy of Alex's clone from before any of these claims.
   fs.cpSync(path.join(dir, 'alex'), path.join(dir, 'spare'), { recursive: true });
-  board('claim', id);
-  const first = fillNotes('alex', id, 'first attempt', env);
-  board('release', id);
+  ok('alex', 'board', ['claim', id], atSec(5));
+  const first = fillNotes('alex', id, 'first attempt', atSec(5));
+  ok('alex', 'board', ['release', id], atSec(5));
   const released = read(first);
-  const claim = board('claim', id);
-  const second = board('notes', id);
+
+  const claim = ok('alex', 'board', ['claim', id], atSec(15)).trim();
+  const second = ok('alex', 'board', ['notes', id], atSec(15)).trim();
   assert.notEqual(second, first);
+  assert.equal(path.basename(second).slice(0, 13), path.basename(first).slice(0, 13));
   assert.ok(claim.includes(`Your notes: ${second}`));
   assert.match(read(second), /_\(fill in\)_/);
-  refused(/placeholders/, 'alex', 'board', ['release', id], env);
-  fillNotes('alex', id, 'second attempt', env);
-  board('release', id);
+  refused(/placeholders/, 'alex', 'board', ['release', id], atSec(15));
+  fillNotes('alex', id, 'second attempt', atSec(15));
+  ok('alex', 'board', ['release', id], atSec(15));
   assert.equal(read(first), released);
   assert.match(read(second), /second attempt/);
 
-  ok('robin', 'board', ['claim', id], env);
-  fillNotes('robin', id, 'handoff', env);
-  ok('robin', 'board', ['release', id], env);
-  const spare = { ...env, FAKE_LOGIN: 'alex' };
+  ok('robin', 'board', ['claim', id], atSec(20, { CLAUDECODE: '' }));
+  fillNotes('robin', id, 'handoff', atSec(20, { CLAUDECODE: '' }));
+  ok('robin', 'board', ['release', id], atSec(20, { CLAUDECODE: '' }));
+  const spare = atSec(25, { FAKE_LOGIN: 'alex' });
   ok('spare', 'board', ['claim', id], spare);
   const third = fillNotes('spare', id, 'third attempt', spare);
   assert.notEqual(third, first);
   assert.notEqual(third, second);
+  assert.equal(path.basename(third).slice(0, 13), path.basename(first).slice(0, 13));
   ok('spare', 'board', ['release', id], spare);
   assert.equal(ok('spare', 'board', ['notes', id], spare).trim(), third);
 });

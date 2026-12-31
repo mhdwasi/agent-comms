@@ -96,23 +96,17 @@ function latestNotes(id, login) {
   return mine.length ? path.join(dir, mine.at(-1)) : null;
 }
 
-function createNotes(id, login, claimId, events = []) {
+function createNotes(id, login) {
   const now = new Date();
-  const time = stamp(now);
-  const dir = notesDir(id);
-  // Another clone may have pushed our notes before a handoff. Check the board as well as local files.
-  const sameMinute = (file) => file && path.basename(file).startsWith(time) && lower(notesAuthor(file)) === lower(login);
-  const repeat = sameMinute(latestNotes(id, login)) || events.some((e) => e.accepted && e.task === id && sameMinute(e.url));
-  // Pad the comment id so latestNotes sorts claim 10 after claim 9.
-  const suffix = claimId && repeat ? `_${String(claimId).padStart(16, '0')}` : '';
-  const file = path.join(dir, `${time}${suffix}-${login}.md`);
-  const fields = { task: id, as: postAs(), login, start: now.toISOString().slice(0, 16) + 'Z' };
-  fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(
-    file,
-    fs.readFileSync(path.join(ROOT, 'templates', 'notes.md'), 'utf8').replace(/\{\{(\w+)\}\}/g, (_, key) => fields[key]),
-    { flag: 'wx' },
-  );
+  const file = path.join(notesDir(id), `${now.toISOString().slice(0, 19).replace(/[-:]/g, '')}-${login}.md`);
+  if (!fs.existsSync(file)) {
+    const fields = { task: id, as: postAs(), login, start: now.toISOString().slice(0, 16) + 'Z' };
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(
+      file,
+      fs.readFileSync(path.join(ROOT, 'templates', 'notes.md'), 'utf8').replace(/\{\{(\w+)\}\}/g, (_, key) => fields[key]),
+    );
+  }
   return file;
 }
 
@@ -218,8 +212,7 @@ const commands = {
     console.log(`Claimed ${id}. Check in by ${clock(Date.now() + timers.checkpointMinutes * 60000)}.`);
     if (now.notes) console.log(`Someone worked on this before (${now.releases} release(s), ${now.totalMinutes} min). Read first: ${now.notes}`);
     if (now.hard) console.log('Marked HARD: earlier attempts stalled. Start from their "What I would try next".');
-    const file = createNotes(id, login, event.id, state.events);
-    console.log(`Your notes: ${rel(file)}\nCheck what the team knows: node tools/intel.mjs find <word>`);
+    console.log(`Your notes: ${rel(createNotes(id, login))}\nCheck what the team knows: node tools/intel.mjs find <word>`);
   },
 
   continue: (args) => checkpoint('CONTINUING', args),
